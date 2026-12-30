@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Сияющие лилии</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #06070b;
+      overflow: hidden;
+      touch-action: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hint {
+      position: fixed;
+      left: 0; right: 0; bottom: 24px;
+      text-align: center;
+      color: rgba(255,255,255,0.6);
+      font-size: 13px;
+      pointer-events: none;
+    }
+    .gyro-btn {
+      position: fixed;
+      top: 16px; right: 16px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(20,24,36,0.75);
+      color: #fff;
+      font-size: 12px;
+      backdrop-filter: blur(8px);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <button class="gyro-btn" id="gyroBtn">Гироскоп: выкл</button>
+  <div class="hint">Тяни пальцем, чтобы крутить • Нажми на кнопку для наклона iPhone</div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setBackgroundColor('#06070b');
+      tg.setHeaderColor('#06070b');
+    }
+
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+    const words = ['СИЯЮЩИЕ ЛИЛИИ', 'НЕЖНОСТЬ', 'ТЕПЛО', 'МЕЧТА', 'СВЕТ'];
+    const palette = ['#7ef9ff', '#ff9ecd', '#ffe28a', '#9dffb0', '#c7a6ff'];
+
+    let w = 0, h = 0, dpr = 1;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // Генерируем облако точек в форме стилизованной лилии/букета
+    const points = [];
+    const total = 420;
+    for (let i = 0; i < total; i++) {
+      const t = i / total;
+      const isStem = t < 0.28;
+      let x, y, z;
+      if (isStem) {
+        const s = t / 0.28;
+        const angle = s * Math.PI * 6;
+        const r = 0.08 + 0.04 * Math.sin(s * Math.PI);
+        x = Math.cos(angle) * r;
+        y = -1.1 + s * 1.15;
+        z = Math.sin(angle) * r;
+      } else {
+        const p = (t - 0.28) / 0.72;
+        const petals = 6;
+        const petalIdx = i % petals;
+        const baseAngle = (petalIdx / petals) * Math.PI * 2;
+        const spread = (Math.random() - 0.5) * 0.65;
+        const r = 0.15 + Math.pow(p, 0.75) * 0.95;
+        const cup = Math.sin(p * Math.PI) * 0.45;
+        x = Math.cos(baseAngle + spread) * r;
+        y = p * 1.05 - cup * 0.35;
+        z = Math.sin(baseAngle + spread) * r + cup * 0.4;
+      }
+      const phrase = words[i % words.length];
+      const ch = phrase[i % phrase.length];
+      points.push({ x, y, z, ch, color: palette[i % palette.length] });
+    }
+
+    let rotY = 0;
+    let rotX = 0.22;
+    let velY = 0.008;
+    let targetTiltX = 0;
+    let targetTiltY = 0;
+    let dragging = false;
+    let lastX = 0, lastY = 0;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      velY = dx * 0.006;
+      rotY += dx * 0.008;
+      rotX = Math.max(-0.9, Math.min(0.9, rotX + dy * 0.006));
+    });
+    window.addEventListener('pointerup', () => { dragging = false; });
+
+    // Гироскоп для iOS (требует явного разрешения по тапу)
+    const gyroBtn = document.getElementById('gyroBtn');
+    gyroBtn.addEventListener('click', async () => {
+      if (typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res === 'granted') {
+            window.addEventListener('deviceorientation', (e) => {
+              targetTiltY = ((e.gamma || 0) / 45) * 0.5;
+              targetTiltX = (((e.beta || 45) - 45) / 45) * 0.4;
+            });
+            gyroBtn.textContent = 'Гироскоп: вкл';
+          }
+        } catch (_) {}
+      } else {
+        gyroBtn.textContent = 'Не поддерживается';
+      }
+    });
+
+    function render(time) {
+      ctx.fillStyle = 'rgba(6, 7, 11, 0.35)';
+      ctx.fillRect(0, 0, w, h);
+
+      if (!dragging) {
+        rotY += velY + targetTiltY * 0.015;
+        velY *= 0.96;
+      }
+
+      const effectiveX = rotX + targetTiltX * 0.35;
+      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+      const cosX = Math.cos(effectiveX), sinX = Math.sin(effectiveX);
+      const scale = Math.min(w, h) * 0.34;
+      const fov = 3.2;
+
+      const projected = [];
+      for (const p of points) {
+        let x1 = p.x * cosY - p.z * sinY;
+        let z1 = p.x * sinY + p.z * cosY;
+        let y2 = p.y * cosX - z1 * sinX;
+        let z2 = p.y * sinX + z1 * cosX;
+
+        const depth = fov / (fov - z2);
+        const sx = w * 0.5 + x1 * scale * depth;
+        const sy = h * 0.54 - y2 * scale * depth;
+        projected.push({ sx, sy, z2, depth, ch: p.ch, color: p.color });
+      }
+
+      projected.sort((a, b) => a.z2 - b.z2);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const pt of projected) {
+        const size = Math.max(9, Math.min(22, 13 * pt.depth));
+        const alpha = Math.max(0.18, Math.min(1, (pt.z2 + 1.4) / 2.6));
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pt.color;
+        ctx.font = `600 ${size.toFixed(1)}px monospace`;
+        ctx.fillText(pt.ch, pt.sx, pt.sy);
+      }
+      ctx.globalAlpha = 1;
+
+      requestAnimationFrame(render);
+    }
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
